@@ -53,6 +53,13 @@ try {
   await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
   await page.getByRole('heading', { name: 'Add your first business data.' }).waitFor();
   console.log('PASS: authenticated workspace creation');
+  await expect(page.getByRole('heading', { name: 'AI connection', exact: true })).toBeVisible();
+  await expect(page.getByLabel('API key', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Base URL Optional', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Model', { exact: true })).toBeVisible();
+  assert.equal(await page.getByText('A fresh perspective', { exact: false }).count(), 0);
+  console.log('PASS: AI key, base URL and model are visible directly in the sidebar');
+
   if (process.env.ONBOARDING_ONLY === '1') {
     assert.equal(await page.getByText(/demo|sample|northstar/i).count(), 0);
     assert.equal(await page.locator('.stat-card, .opportunity-card, .graph-canvas').count(), 0);
@@ -281,6 +288,27 @@ try {
       'PASS: saved settings survive refresh, keys can rotate, and deletion erases the encrypted secret',
     );
     await page.getByRole('button', { name: 'Close upload' }).click();
+    await page.getByLabel('API key', { exact: true }).fill('sidebar-input-test-key');
+    await page.getByRole('button', { name: 'Save AI settings', exact: true }).click();
+    await expect(page.locator('.sidebar-ai-status')).toHaveText('Connected');
+    assert.equal(
+      (await admin.rpc('read_user_ai_connection', { p_user_id: userId })).data.apiKey,
+      'sidebar-input-test-key',
+    );
+    assert.equal(await page.getByLabel('API key', { exact: true }).inputValue(), '');
+    await page.screenshot({ path: '/tmp/whitespace-sidebar-ai.png', fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'AI setup', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Connect your AI provider.' })).toBeVisible();
+    await expect(page.getByLabel('OpenAI API key', { exact: true })).toBeVisible();
+    assert.equal(await page.locator('input[type=file]').count(), 0);
+    await page.getByRole('button', { name: 'Close AI settings', exact: true }).click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('button', { name: 'Remove AI connection', exact: true }).click();
+    await expect(page.locator('.sidebar-ai-status')).toHaveText('Add your API key to get started');
+    console.log(
+      'PASS: sidebar saves encrypted settings and mobile AI setup opens without an upload',
+    );
     await page.getByRole('button', { name: 'New workspace', exact: true }).click();
     await page.getByLabel('Workspace name').fill('Second private workspace');
     await page.getByRole('button', { name: 'Create workspace', exact: true }).click();

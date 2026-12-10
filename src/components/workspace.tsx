@@ -90,6 +90,7 @@ export function Workspace({
   const [highlightedGap, setHighlightedGap] = useState<Gap | undefined>();
   const [selectedGap, setSelectedGap] = useState<Gap | undefined>(),
     [showUpload, setShowUpload] = useState(false),
+    [showAISettings, setShowAISettings] = useState(false),
     [showHelp, setShowHelp] = useState(false),
     [showProject, setShowProject] = useState(false),
     [projectName, setProjectName] = useState(''),
@@ -169,6 +170,8 @@ export function Workspace({
       setApiKey('');
       setShowKey(false);
       setModelName(data.model);
+      setCustomProvider(data.baseURL !== DEFAULT_OPENAI_BASE_URL);
+      setBaseURL(data.baseURL === DEFAULT_OPENAI_BASE_URL ? '' : data.baseURL);
       return data as SavedAIConnection;
     } catch (error) {
       setError(error instanceof Error ? error.message : 'Unable to save your AI connection.');
@@ -195,7 +198,9 @@ export function Workspace({
     }
   }
   const fileInput = useRef<HTMLInputElement>(null);
-  const dialogOpen = Boolean(selectedGap || showUpload || showHelp || showProject);
+  const dialogOpen = Boolean(
+    selectedGap || showUpload || showAISettings || showHelp || showProject,
+  );
   useEffect(() => {
     if (!dialogOpen) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -213,6 +218,7 @@ export function Workspace({
       if (event.key === 'Escape' && !busy) {
         setSelectedGap(undefined);
         setShowUpload(false);
+        setShowAISettings(false);
         setShowHelp(false);
         setShowProject(false);
       }
@@ -533,52 +539,141 @@ export function Workspace({
             </button>
           ))}
         </nav>
-        <div className="sidebar-section">
-          <div className="sidebar-label row-between">
-            RECENT ANALYSES
-            <button className="icon-button" aria-label="New analysis" onClick={requestUpload}>
-              <Plus size={15} />
-            </button>
-          </div>
-          {history.length ? (
-            history.slice(0, 5).map((h) => (
-              <button
-                className={`history-item ${analysis.id === h.id ? 'selected' : ''}`}
-                key={h.id}
-                onClick={() => void openAnalysis(h.id)}
-              >
-                <span className={`history-dot ${h.status === 'failed' ? 'failed' : ''}`} />
-                <span>{h.title}</span>
-                {h.status !== 'complete' && h.status !== 'failed' && (
-                  <Loader2 size={12} className="spin" />
-                )}
-              </button>
-            ))
-          ) : (
-            <p className="history-item">No analyses yet</p>
-          )}
-          {email && (
-            <button className="new-workspace" onClick={() => setShowProject(true)}>
-              <CirclePlus size={14} /> New workspace
-            </button>
-          )}
-        </div>
         <div className="sidebar-bottom">
-          <div className="discovery-card">
-            <span className="mini-star">✳</span>
-            <strong>
-              A fresh perspective
-              <br />
-              starts with your data.
-            </strong>
-            <p>Connect the dots you already have.</p>
-            <button onClick={requestUpload}>
-              Add business data <ArrowUpRight size={15} />
+          <section className="sidebar-ai-card" aria-labelledby="sidebar-ai-title">
+            <div className="sidebar-ai-heading">
+              <KeyRound size={16} />
+              <h2 id="sidebar-ai-title">AI connection</h2>
+            </div>
+            <span className={`sidebar-ai-status ${savedConnection.hasKey ? 'connected' : ''}`}>
+              <span />
+              {connectionLoading
+                ? 'Loading…'
+                : savedConnection.hasKey
+                  ? apiKey.trim() ||
+                    modelName !== savedConnection.model ||
+                    effectiveBaseURL !== savedConnection.baseURL
+                    ? 'Unsaved changes'
+                    : 'Connected'
+                  : 'Add your API key to get started'}
+            </span>
+            <label htmlFor="sidebar-ai-key">API key</label>
+            <div className="sidebar-ai-key">
+              <input
+                id="sidebar-ai-key"
+                type={showKey ? 'text' : 'password'}
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+                placeholder={canUseSavedKey ? 'Saved key ••••••••' : 'sk-…'}
+                autoComplete="off"
+                spellCheck={false}
+                autoCapitalize="none"
+                maxLength={4096}
+                disabled={busy || connectionBusy || connectionLoading}
+              />
+              <button
+                type="button"
+                aria-label={showKey ? 'Hide sidebar API key' : 'Show sidebar API key'}
+                onClick={() => setShowKey((value) => !value)}
+                disabled={busy || connectionBusy || connectionLoading}
+              >
+                {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
+            <label htmlFor="sidebar-ai-base">
+              Base URL <span>Optional</span>
+            </label>
+            <input
+              id="sidebar-ai-base"
+              type="url"
+              value={customProvider ? baseURL : DEFAULT_OPENAI_BASE_URL}
+              onChange={(event) => {
+                const value = event.target.value;
+                const custom = value.trim().replace(/\/+$/, '') !== DEFAULT_OPENAI_BASE_URL;
+                if (custom && !customProvider) setModelName('');
+                setBaseURL(value);
+                setCustomProvider(custom);
+                setError('');
+              }}
+              placeholder={DEFAULT_OPENAI_BASE_URL}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={2048}
+              disabled={busy || connectionBusy || connectionLoading}
+            />
+            <label htmlFor="sidebar-ai-model">Model</label>
+            <input
+              id="sidebar-ai-model"
+              type="text"
+              value={modelName}
+              onChange={(event) => setModelName(event.target.value)}
+              placeholder={customProvider ? 'Provider model ID' : DEFAULT_OPENAI_MODEL}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={200}
+              disabled={busy || connectionBusy || connectionLoading}
+            />
+            <button
+              className="sidebar-ai-save"
+              disabled={busy || connectionBusy || !providerReady}
+              onClick={() =>
+                void saveAIConnection()
+                  .then(() => setNotice('AI connection saved securely.'))
+                  .catch(() => {})
+              }
+            >
+              {connectionBusy ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}{' '}
+              Save AI settings
             </button>
+            <div className="sidebar-ai-footer">
+              <span>
+                <ShieldCheck size={11} /> Encrypted in Vault
+              </span>
+              {savedConnection.hasKey ? (
+                <button
+                  disabled={busy || connectionBusy}
+                  onClick={() => void deleteAIConnection()}
+                  aria-label="Remove AI connection"
+                >
+                  Remove
+                </button>
+              ) : (
+                <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">
+                  Get a key <ArrowUpRight size={11} />
+                </a>
+              )}
+            </div>
+          </section>
+          <div className="sidebar-section">
+            <div className="sidebar-label row-between">
+              RECENT ANALYSES
+              <button className="icon-button" aria-label="New analysis" onClick={requestUpload}>
+                <Plus size={15} />
+              </button>
+            </div>
+            {history.length ? (
+              history.slice(0, 5).map((h) => (
+                <button
+                  className={`history-item ${analysis.id === h.id ? 'selected' : ''}`}
+                  key={h.id}
+                  onClick={() => void openAnalysis(h.id)}
+                >
+                  <span className={`history-dot ${h.status === 'failed' ? 'failed' : ''}`} />
+                  <span>{h.title}</span>
+                  {h.status !== 'complete' && h.status !== 'failed' && (
+                    <Loader2 size={12} className="spin" />
+                  )}
+                </button>
+              ))
+            ) : (
+              <p className="history-item">No analyses yet</p>
+            )}
+            {email && (
+              <button className="new-workspace" onClick={() => setShowProject(true)}>
+                <CirclePlus size={14} /> New workspace
+              </button>
+            )}
           </div>
-          <button className="help-link" onClick={requestUpload}>
-            <KeyRound size={16} /> AI connection <ArrowUpRight size={13} />
-          </button>
           <button className="help-link" onClick={() => setShowHelp(true)}>
             <CircleHelp size={16} /> How WhiteSpace works <ArrowUpRight size={13} />
           </button>
@@ -598,6 +693,15 @@ export function Workspace({
             <strong>{NAV.find((n) => n.id === tab)?.label}</strong>
           </div>
           <div className="topbar-actions">
+            <button
+              className="mobile-ai-setup"
+              onClick={() => {
+                setError('');
+                setShowAISettings(true);
+              }}
+            >
+              <KeyRound size={15} /> AI setup
+            </button>
             <LogoutButton />
             <span className="powered">
               <span className="supabase-bolt">ϟ</span> Powered by Supabase
@@ -642,7 +746,7 @@ export function Workspace({
               <Plus size={16} /> Add data
             </button>
           </div>
-          {error && !showUpload && !showProject && (
+          {error && !showUpload && !showAISettings && !showProject && (
             <div className="alert error dismissible" role="alert">
               {error}
               <button
@@ -1148,11 +1252,14 @@ export function Workspace({
           </aside>
         </div>
       )}
-      {showUpload && (
+      {(showUpload || showAISettings) && (
         <div
           className="modal-backdrop"
           onClick={() => {
-            if (!busy) setShowUpload(false);
+            if (!busy && !connectionBusy) {
+              setShowUpload(false);
+              setShowAISettings(false);
+            }
           }}
         >
           <section
@@ -1164,22 +1271,30 @@ export function Workspace({
           >
             <div className="modal-top">
               <span className="modal-icon">
-                <Upload size={22} />
+                {showAISettings ? <KeyRound size={22} /> : <Upload size={22} />}
               </span>
               <button
                 className="icon-button"
-                aria-label="Close upload"
-                disabled={busy}
-                onClick={() => setShowUpload(false)}
+                aria-label={showAISettings ? 'Close AI settings' : 'Close upload'}
+                disabled={busy || connectionBusy}
+                onClick={() => {
+                  setShowUpload(false);
+                  setShowAISettings(false);
+                }}
               >
                 <X size={20} />
               </button>
             </div>
-            <span className="eyebrow">CONNECT THE DOTS</span>
-            <h2 id="upload-title">What does your business know?</h2>
+            <span className="eyebrow">
+              {showAISettings ? 'YOUR AI CONNECTION' : 'CONNECT THE DOTS'}
+            </span>
+            <h2 id="upload-title">
+              {showAISettings ? 'Connect your AI provider.' : 'What does your business know?'}
+            </h2>
             <p>
-              Combine customer needs with what you offer. The most useful gaps often live between
-              different sources.
+              {showAISettings
+                ? 'Add your API key, optional provider base URL, and model name. Your saved connection is used for all your analyses.'
+                : 'Combine customer needs with what you offer. The most useful gaps often live between different sources.'}
             </p>
             <section className="ai-connection" aria-labelledby="ai-connection-title">
               <div className="ai-connection-heading">
@@ -1327,97 +1442,107 @@ export function Workspace({
                 </span>
               </div>
             </section>
-            <div className="upload-workspace">
-              <FolderOpen size={15} /> {activeProject?.name}
-            </div>
-            <div
-              className={`drop-zone ${dragging ? 'dragging' : ''}`}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragging(false);
-                if (!busy) addFiles(e.dataTransfer.files);
-              }}
-            >
-              <Upload size={27} />
-              <strong>Drop your business files here</strong>
-              <span>
-                or{' '}
-                <button
-                  className="text-button"
-                  disabled={busy}
-                  onClick={() => fileInput.current?.click()}
+            {showAISettings ? (
+              error && (
+                <div className="alert error" role="alert">
+                  {error}
+                </div>
+              )
+            ) : (
+              <>
+                <div className="upload-workspace">
+                  <FolderOpen size={15} /> {activeProject?.name}
+                </div>
+                <div
+                  className={`drop-zone ${dragging ? 'dragging' : ''}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragging(false);
+                    if (!busy) addFiles(e.dataTransfer.files);
+                  }}
                 >
-                  browse files
+                  <Upload size={27} />
+                  <strong>Drop your business files here</strong>
+                  <span>
+                    or{' '}
+                    <button
+                      className="text-button"
+                      disabled={busy}
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      browse files
+                    </button>
+                  </span>
+                  <small>CSV, JSON, PDF, TXT, MD · 5 MB each · Up to 6 files</small>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    multiple
+                    accept=".csv,.json,.pdf,.txt,.md"
+                    hidden
+                    onChange={(e) => {
+                      addFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+                <div className="upload-file-list">
+                  {files.map((f, i) => (
+                    <div key={`${f.name}-${i}`}>
+                      <FileText size={16} />
+                      <strong>{f.name}</strong>
+                      <span>{(f.size / 1024).toFixed(1)} KB</span>
+                      <button
+                        className="icon-button"
+                        disabled={busy}
+                        aria-label={`Remove ${f.name}`}
+                        onClick={() => setFiles((list) => list.filter((_, j) => j !== i))}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {busy && progress && (
+                  <div className="analysis-progress" role="status">
+                    <div>
+                      <Loader2 size={16} className="spin" />
+                      <span>{progress.message}</span>
+                      <strong>{progress.progress}%</strong>
+                    </div>
+                    <div className="progress-track">
+                      <i style={{ width: `${progress.progress}%` }} />
+                    </div>
+                    <small>
+                      Keep this page open. Extraction and evidence review may take a few minutes.
+                    </small>
+                  </div>
+                )}
+                {error && (
+                  <div className="alert error" role="alert">
+                    {error}
+                  </div>
+                )}
+                <div className="upload-privacy">
+                  <ShieldCheck size={15} /> Private storage. Documents are sent to your chosen AI
+                  provider. Up to 60,000 text characters.
+                </div>
+                <button
+                  className="button primary full"
+                  disabled={busy || connectionBusy || !files.length || !providerReady}
+                  onClick={() => void analyze()}
+                >
+                  {busy ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}{' '}
+                  {busy ? 'Discovering your opportunities…' : 'Find my business gaps'}
+                  {!busy && <ArrowRight size={16} />}
                 </button>
-              </span>
-              <small>CSV, JSON, PDF, TXT, MD · 5 MB each · Up to 6 files</small>
-              <input
-                ref={fileInput}
-                type="file"
-                multiple
-                accept=".csv,.json,.pdf,.txt,.md"
-                hidden
-                onChange={(e) => {
-                  addFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-            <div className="upload-file-list">
-              {files.map((f, i) => (
-                <div key={`${f.name}-${i}`}>
-                  <FileText size={16} />
-                  <strong>{f.name}</strong>
-                  <span>{(f.size / 1024).toFixed(1)} KB</span>
-                  <button
-                    className="icon-button"
-                    disabled={busy}
-                    aria-label={`Remove ${f.name}`}
-                    onClick={() => setFiles((list) => list.filter((_, j) => j !== i))}
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-            {busy && progress && (
-              <div className="analysis-progress" role="status">
-                <div>
-                  <Loader2 size={16} className="spin" />
-                  <span>{progress.message}</span>
-                  <strong>{progress.progress}%</strong>
-                </div>
-                <div className="progress-track">
-                  <i style={{ width: `${progress.progress}%` }} />
-                </div>
-                <small>
-                  Keep this page open. Extraction and evidence review may take a few minutes.
-                </small>
-              </div>
+              </>
             )}
-            {error && (
-              <div className="alert error" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="upload-privacy">
-              <ShieldCheck size={15} /> Private storage. Documents are sent to your chosen AI
-              provider. Up to 60,000 text characters.
-            </div>
-            <button
-              className="button primary full"
-              disabled={busy || connectionBusy || !files.length || !providerReady}
-              onClick={() => void analyze()}
-            >
-              {busy ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}{' '}
-              {busy ? 'Discovering your opportunities…' : 'Find my business gaps'}
-              {!busy && <ArrowRight size={16} />}
-            </button>
           </section>
         </div>
       )}
