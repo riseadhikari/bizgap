@@ -298,11 +298,24 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     );
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
     await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor();
     assert.equal(await page.locator('.sidebar').count(), 0);
-    console.log('PASS: sign-out returns to login');
+    await page.reload({ waitUntil: 'networkidle' });
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    console.log('PASS: mobile logout is visible and clears the session after refresh');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByLabel('Email address').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Add your first business data.' }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    console.log('PASS: desktop header logout returns to login');
     assert.deepEqual(errors, [], 'Browser runtime errors');
   } else {
     assert.ok(

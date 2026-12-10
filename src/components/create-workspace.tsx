@@ -1,8 +1,8 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, FolderOpen, Loader2, LogOut } from 'lucide-react';
-import { browserSupabase } from '@/lib/supabase/client';
+import { ArrowRight, FolderOpen, Loader2 } from 'lucide-react';
+import { LogoutButton } from './logout-button';
 export function CreateWorkspace({ email }: { email: string }) {
   const router = useRouter();
   const [name, setName] = useState('');
@@ -67,15 +67,7 @@ export function CreateWorkspace({ email }: { email: string }) {
       </form>
       <div className="onboarding-account">
         <span>{email}</span>
-        <button
-          className="text-button"
-          onClick={async () => {
-            await browserSupabase().auth.signOut();
-            router.refresh();
-          }}
-        >
-          <LogOut size={14} /> Sign out
-        </button>
+        <LogoutButton />
       </div>
     </main>
   );

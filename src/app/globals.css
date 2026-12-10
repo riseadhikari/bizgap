@@ -4741,3 +4741,57 @@
     font-size: 11px;
   }
 }
+@layer components {
+  .logout-control {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .logout-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 8px 12px;
+    border: 1px solid #d9d3c7;
+    border-radius: 6px;
+    background: #fffdf8;
+    color: #45413a;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .logout-button:hover:not(:disabled) {
+    background: #eee9df;
+    border-color: #c9c0af;
+  }
+  .logout-error {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 50;
+    width: 230px;
+    padding: 12px;
+    background: #fff7f2;
+    border: 1px solid #e1c6b8;
+    border-radius: 6px;
+    box-shadow: 0 4px 16px #00000012;
+    color: #98654c;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .topbar-actions .logout-control {
+    order: 3;
+  }
+  @media (max-width: 760px) {
+    .topbar-actions .private-badge {
+      display: none;
+    }
+    .logout-button {
+      min-height: 40px;
+      padding: 8px 12px;
+      font-size: 12px;
+    }
+  }
+}

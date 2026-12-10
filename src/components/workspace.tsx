@@ -23,7 +23,6 @@ import {
   LayoutDashboard,
   Lightbulb,
   Loader2,
-  LogOut,
   Network,
   Plus,
   Search,
@@ -41,6 +40,7 @@ import {
 } from '@/lib/ai-config';
 import { browserSupabase } from '@/lib/supabase/client';
 import type { Analysis, Gap, ProgressEvent, Project, SourceDocument } from '@/lib/types';
+import { LogoutButton } from './logout-button';
 import { KnowledgeGraphView, TYPE_COLORS } from './knowledge-graph';
 
 type Tab = 'overview' | 'graph' | 'opportunities' | 'sources';
@@ -588,24 +588,6 @@ export function Workspace({
               <strong>{email.split('@')[0]}</strong>
               <span>Personal account</span>
             </div>
-            {email ? (
-              <button
-                className="icon-button"
-                aria-label="Sign out"
-                onClick={async () => {
-                  setApiKey('');
-                  await browserSupabase().auth.signOut();
-                  router.replace('/');
-                  router.refresh();
-                }}
-              >
-                <LogOut size={15} />
-              </button>
-            ) : (
-              <Link href="/login" aria-label="Sign in">
-                <ArrowUpRight size={17} />
-              </Link>
-            )}
           </div>
         </div>
       </aside>
@@ -616,6 +598,7 @@ export function Workspace({
             <strong>{NAV.find((n) => n.id === tab)?.label}</strong>
           </div>
           <div className="topbar-actions">
+            <LogoutButton />
             <span className="powered">
               <span className="supabase-bolt">ϟ</span> Powered by Supabase
             </span>
