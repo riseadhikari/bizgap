@@ -5,7 +5,10 @@ const projectRef =
     ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname.split('.')[0]
     : undefined);
 const sql = await readFile(
-  new URL('../supabase/migrations/20261210000000_whitespace.sql', import.meta.url),
+  new URL(
+    '../supabase/migrations/' + (process.argv[2] || '20261210000000_whitespace.sql'),
+    import.meta.url,
+  ),
   'utf8',
 );
 if (process.env.DATABASE_URL) {

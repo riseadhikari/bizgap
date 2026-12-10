@@ -2,7 +2,7 @@
  * users, performs a real OpenAI analysis, and verifies cross-account isolation.
  * Run: node --env-file=.env --import tsx scripts/smoke.mts
  * Requires a Supabase personal access token. Uses OpenAI API credits. */
-import { chromium } from '@playwright/test';
+import { chromium, expect } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -65,6 +65,221 @@ try {
     console.log('PASS: authenticated login route returns to the workspace');
     await page.getByRole('button', { name: 'Add data', exact: true }).click();
     assert.equal(await page.locator('.upload-file-list > div').count(), 0);
+    assert.equal(await page.getByLabel('OpenAI API key', { exact: true }).inputValue(), '');
+    await page.locator('input[type=file]').setInputFiles([
+      {
+        name: 'notes.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Acme needs reports. Report Engine provides reports to customers.'),
+      },
+    ]);
+    assert.equal(
+      await page.getByRole('button', { name: 'Find my business gaps', exact: true }).isDisabled(),
+      true,
+    );
+    const browserTestKey = 'test-key-for-browser-validation-only';
+    await page.getByLabel('OpenAI API key', { exact: true }).fill(browserTestKey);
+    assert.equal(
+      await page.getByRole('button', { name: 'Find my business gaps', exact: true }).isEnabled(),
+      true,
+    );
+    await page.getByLabel('Use an OpenAI-compatible provider').check();
+    assert.equal(await page.getByLabel('Model name', { exact: false }).inputValue(), '');
+    assert.equal(
+      await page.getByRole('button', { name: 'Find my business gaps', exact: true }).isDisabled(),
+      true,
+    );
+    await page.getByLabel('API base URL', { exact: false }).fill('https://compatible.example/v1');
+    await page.getByLabel('Model name', { exact: false }).fill('provider-model');
+    assert.equal(
+      await page.getByRole('button', { name: 'Find my business gaps', exact: true }).isEnabled(),
+      true,
+    );
+    assert.equal(
+      await page.getByLabel('Provider API key', { exact: true }).getAttribute('type'),
+      'password',
+    );
+    const keyPersisted = await page.evaluate(
+      (key) =>
+        [...Object.values(localStorage), ...Object.values(sessionStorage)].some((value) =>
+          value.includes(key),
+        ),
+      browserTestKey,
+    );
+    assert.equal(keyPersisted, false);
+    const projectId = await page.getByLabel('Select workspace').inputValue();
+    const validationResults = await page.evaluate(async (projectId) => {
+      const form = new FormData();
+      form.set('projectId', projectId);
+      form.append(
+        'files',
+        new File(['Acme needs reports. Report Engine provides reports to customers.'], 'notes.txt'),
+      );
+      const missing = await fetch('/api/analyze', { method: 'POST', body: form });
+      const results = [{ status: missing.status, body: await missing.json() }];
+      for (const config of [
+        { apiKey: 'test-only', baseURL: 'https://compatible.example/v1' },
+        { apiKey: 'test-only', baseURL: 'https://127.0.0.1/v1', model: 'private-test' },
+      ]) {
+        const response = await fetch('/api/ai-connection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(config),
+        });
+        results.push({ status: response.status, body: await response.json() });
+      }
+      return results;
+    }, projectId);
+    assert.deepEqual(
+      validationResults.map((result) => result.status),
+      [400, 400, 400],
+    );
+    assert.match(validationResults[0].body.error, /API key/);
+    assert.match(validationResults[1].body.error, /model name/);
+    assert.match(validationResults[2].body.error, /public HTTPS/);
+    const { count: createdAnalyses } = await admin
+      .from('analyses')
+      .select('*', { count: 'exact', head: true })
+      .eq('user_id', userId);
+    assert.equal(createdAnalyses, 0);
+    await page.getByLabel('Use an OpenAI-compatible provider').uncheck();
+    const saveResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/ai-connection') && response.request().method() === 'POST',
+    );
+    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+    const save = await saveResponse;
+    assert.equal(save.status(), 200, 'Credential save failed');
+    assert.equal((await save.text()).includes(browserTestKey), false);
+    await expect(page.getByText('Saved securely', { exact: true })).toBeVisible();
+    assert.equal(await page.getByLabel('OpenAI API key', { exact: true }).inputValue(), '');
+    const stored = await admin.rpc('read_user_ai_connection', { p_user_id: userId });
+    assert.ifError(stored.error);
+    assert.equal(stored.data.apiKey, browserTestKey);
+    const { data: secretRef } = await admin
+      .from('user_ai_connections')
+      .select('vault_secret_id')
+      .eq('user_id', userId)
+      .single();
+    assert.ok(secretRef);
+    const encryptedCheck = await fetch(
+      `https://api.supabase.com/v1/projects/${ref}/database/query`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.SUPABASE_ACCESS_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          query: `select s.secret <> d.decrypted_secret as encrypted from vault.secrets s join vault.decrypted_secrets d using(id) where s.id = '${secretRef.vault_secret_id}'`,
+        }),
+      },
+    );
+    assert.equal((await encryptedCheck.json())[0].encrypted, true);
+    console.log('PASS: API key saved as encrypted Vault data and never returned in HTTP responses');
+    const owner = createClient(url, publicKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    assert.ifError((await owner.auth.signInWithPassword({ email, password })).error);
+    assert.ok(
+      (await owner.rpc('read_user_ai_connection', { p_user_id: userId })).error,
+      'Owner browser must not decrypt secrets',
+    );
+    assert.ok(
+      (await owner.from('user_ai_connections').select('vault_secret_id').eq('user_id', userId))
+        .error,
+      'Vault references are not exposed to browser users',
+    );
+    const {
+      data: { user: outsider },
+      error: outsiderError,
+    } = await admin.auth.admin.createUser({
+      email: `outsider-${Date.now()}@whitespace-test.example`,
+      password,
+      email_confirm: true,
+    });
+    assert.ifError(outsiderError);
+    assert.ok(outsider);
+    outsiderId = outsider.id;
+    const outside = createClient(url, publicKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    assert.ifError(
+      (await outside.auth.signInWithPassword({ email: outsider.email!, password })).error,
+    );
+    const foreignMetadata = await outside
+      .from('user_ai_connections')
+      .select('base_url,model')
+      .eq('user_id', userId);
+    assert.ifError(foreignMetadata.error);
+    assert.deepEqual(foreignMetadata.data, []);
+    assert.ok((await outside.rpc('read_user_ai_connection', { p_user_id: userId })).error);
+    assert.ok((await outside.rpc('delete_user_ai_connection', { p_user_id: userId })).error);
+    assert.ok(
+      (
+        await outside.rpc('save_user_ai_connection', {
+          p_user_id: userId,
+          p_api_key: 'attacker-key',
+          p_base_url: 'https://api.openai.com/v1',
+          p_model: 'attacker-model',
+        })
+      ).error,
+    );
+    console.log(
+      'PASS: browser users cannot decrypt keys, cross-account metadata is isolated, and credential RPCs are server-only',
+    );
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Add data', exact: true }).click();
+    await expect(page.getByText('Saved securely', { exact: true })).toBeVisible();
+    assert.equal(await page.getByLabel('OpenAI API key', { exact: true }).inputValue(), '');
+    assert.ok(
+      (
+        await page.getByLabel('OpenAI API key', { exact: true }).getAttribute('placeholder')
+      )?.includes('Saved key'),
+    );
+    await page.getByLabel('Model name', { exact: false }).fill('another-model');
+    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Save connection', exact: true })).toBeEnabled();
+    assert.equal(
+      (await admin.rpc('read_user_ai_connection', { p_user_id: userId })).data.apiKey,
+      browserTestKey,
+    );
+    const rotatedKey = 'rotated-test-key-validation-only';
+    await page.getByLabel('OpenAI API key', { exact: true }).fill(rotatedKey);
+    await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Save connection', exact: true })).toBeEnabled();
+    assert.equal(
+      (await admin.rpc('read_user_ai_connection', { p_user_id: userId })).data.apiKey,
+      rotatedKey,
+    );
+    const switchWithoutKey = await page.evaluate(async () => {
+      const response = await fetch('/api/ai-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseURL: 'https://example.com/v1', model: 'different-model' }),
+      });
+      return response.status;
+    });
+    assert.equal(switchWithoutKey, 400, 'Provider change must require a freshly entered key');
+    await page.getByRole('button', { name: 'Remove saved key', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Remove saved key', exact: true })).toHaveCount(
+      0,
+    );
+    assert.equal((await admin.rpc('read_user_ai_connection', { p_user_id: userId })).data, null);
+    const deletedCheck = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.SUPABASE_ACCESS_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        query: `select count(*)::int as count from vault.secrets where id = '${secretRef.vault_secret_id}'`,
+      }),
+    });
+    assert.equal((await deletedCheck.json())[0].count, 0);
+    console.log(
+      'PASS: saved settings survive refresh, keys can rotate, and deletion erases the encrypted secret',
+    );
     await page.getByRole('button', { name: 'Close upload' }).click();
     await page.getByRole('button', { name: 'New workspace', exact: true }).click();
     await page.getByLabel('Workspace name').fill('Second private workspace');
@@ -90,7 +305,12 @@ try {
     console.log('PASS: sign-out returns to login');
     assert.deepEqual(errors, [], 'Browser runtime errors');
   } else {
+    assert.ok(
+      process.env.OPENAI_API_KEY,
+      'Full live smoke test needs an OpenAI key supplied through the UI',
+    );
     await page.getByRole('button', { name: 'Add data', exact: true }).click();
+    await page.getByLabel('OpenAI API key', { exact: true }).fill(process.env.OPENAI_API_KEY);
     await page.locator('input[type=file]').setInputFiles(
       BUSINESS_FIXTURES.map((f) => ({
         name: f.name,

@@ -9,8 +9,9 @@ Requires Node.js 22+.
 ```sh
 npm ci
 cp .env.example .env
-# Add your Supabase public configuration and OpenAI key to .env.
+# Add your Supabase public configuration to .env.
 npm run db:setup
+node --env-file=.env scripts/setup-db.mjs 20261210010000_user_ai_connections.sql
 npm run dev
 ```
 
@@ -18,21 +19,30 @@ Open http://localhost:3000. The landing page is the login form. Sign up or sign 
 
 ### Environment
 
-| Variable                               | Purpose                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------ |
-| `NEXT_PUBLIC_SUPABASE_URL`             | Supabase project URL                                                           |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public key; `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works                         |
-| `OPENAI_API_KEY`                       | Server-only OpenAI key                                                         |
-| `OPENAI_MODEL`                         | Optional; defaults to `gpt-6.1-sol`                                            |
-| `SUPABASE_ACCESS_TOKEN`                | Optional personal access token (`sbp_…`) for schema setup and live smoke tests |
-| `SUPABASE_PROJECT_REF`                 | Optional; inferred from the project URL                                        |
-| `DATABASE_URL`                         | Alternative SQL setup credential                                               |
+| Variable                               | Purpose                                                                                                |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_SUPABASE_URL`             | Supabase project URL                                                                                   |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public key; `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works                                                 |
+| `SUPABASE_ACCESS_TOKEN`                | Optional personal access token (`sbp_…`) for schema setup and live smoke tests                         |
+| `SUPABASE_PROJECT_REF`                 | Optional; inferred from the project URL                                                                |
+| `SUPABASE_SERVICE_ROLE_KEY`            | Server-only Supabase role for encrypted credential operations; `SUPABASE_SECRET_KEY` is also supported |
+| `DATABASE_URL`                         | Alternative SQL setup credential                                                                       |
 
-The runtime uses the signed-in user's session, never a service-role key. Never prefix private credentials with `NEXT_PUBLIC_`. `.env` is ignored by Git.
+Business data access uses the signed-in user's session and row-level security. A server-only Supabase role is used exclusively for Vault credential operations after authentication. No operator OpenAI key is required or used. Never prefix private credentials with `NEXT_PUBLIC_`. `.env` is ignored by Git.
+
+### Bring your own AI
+
+The upload dialog requires the user's API key before analysis. OpenAI defaults to `gpt-6.1-sol`; the user may change the model name. The app never falls back to a server `OPENAI_API_KEY` or `OPENAI_MODEL`.
+
+To use another provider, enable **Use an OpenAI-compatible provider**, enter its public HTTPS API base URL (usually ending in `/v1`), and provide the exact model ID. Custom providers use Chat Completions and must support tool calling and structured output. OpenAI uses Responses. Local/private endpoints and provider redirects are not supported.
+
+Keys are encrypted with [Supabase Vault](https://supabase.com/docs/guides/database/vault), which manages the encryption key outside the database. `user_ai_connections` holds only owner-scoped provider metadata and an internal Vault reference. Browser roles can read their own metadata but cannot access Vault references, decrypt secrets, or call credential mutation/decryption RPCs. The authenticated server supplies the verified user ID to service-role-only RPCs. The key is never returned to the browser after saving, placed in reports, or included in application logs.
+
+Users can save, replace, and remove their connection in **AI connection** or the upload dialog. Saved settings survive refresh and sign-out. Deleting a connection (or the user account) also deletes its Vault secret. Changing the provider base URL requires entering the key again, so an existing saved credential cannot silently be forwarded to a new destination. Both graph extraction and the reporting agent use this saved user connection. API usage is billed to the user's provider account.
 
 ### Supabase setup
 
-`npm run db:setup` applies `supabase/migrations/20261210000000_whitespace.sql` using a personal access token or `DATABASE_URL`. Alternatively, paste that migration into the Supabase SQL editor. Apply this initial migration once.
+`npm run db:setup` applies `supabase/migrations/20261210000000_whitespace.sql` using a personal access token or `DATABASE_URL`. Alternatively, paste that migration into the Supabase SQL editor. Apply this initial migration once. Then apply the incremental credential migration with `node --env-file=.env scripts/setup-db.mjs 20261210010000_user_ai_connections.sql` (or paste that SQL into the SQL editor).
 
 The migration creates:
 
@@ -41,6 +51,7 @@ The migration creates:
 - A private `business-data` Storage bucket, scoped to each user's ID.
 - `save_analysis`, an atomic, security-invoker function that persists the graph and report together.
 - Realtime updates for `analyses`.
+- The incremental credential migration creates the private Vault-backed user connection table, server-only credential RPCs, and a deletion trigger that cleans up encrypted secrets.
 
 In **Authentication → URL Configuration**, set the site URL to your app origin and allow `http://localhost:3000/auth/callback` for local development. Add your production `/auth/callback` URL before deploying. Email auth must be enabled.
 
@@ -70,7 +81,7 @@ flowchart LR
   H --> I[Graph explorer and Markdown export]
 ```
 
-Graph extraction uses LangChain's experimental `LLMGraphTransformer` from the archived/deprecated `@langchain/community` package. The reporting agent uses current LangChain `createAgent`, with `inspect_candidate` and `read_source` tools. OpenAI calls use the Responses API, including structured output and tool use. Dependencies are locked in `package-lock.json`; `.npmrc` avoids unrelated optional peer integrations in the community package.
+Graph extraction uses LangChain's experimental `LLMGraphTransformer` from the archived/deprecated `@langchain/community` package. The reporting agent uses current LangChain `createAgent`, with `inspect_candidate` and `read_source` tools. OpenAI calls use Responses; other compatible providers use Chat Completions. Both paths support structured output and tool use. Dependencies are locked in `package-lock.json`; `.npmrc` avoids unrelated optional peer integrations in the community package.
 
 The algorithm treats observed relationships as undirected for discovery. For every A—B—C path with no observed A—C edge, it combines shared bridges and ranks by Adamic–Adar: rare shared neighbors contribute more than broad hubs. At most 40 candidates are retained, and the agent evaluates the top 24, selecting up to five useful hypotheses.
 
@@ -93,12 +104,12 @@ npx playwright install chromium
 node --env-file=.env --import tsx scripts/smoke.mts
 ```
 
-Run `ONBOARDING_ONLY=1 node --env-file=.env --import tsx scripts/smoke.mts` to verify login, required workspace creation, empty workspaces, and sign-out without an AI call.
+Run `ONBOARDING_ONLY=1 node --env-file=.env --import tsx scripts/smoke.mts` to verify login, workspace onboarding, Vault encryption, masked persistence, credential rotation/deletion, and cross-account credential permissions without an AI call.
 
-The full test uses OpenAI credits. It creates temporary confirmed Supabase users, signs in through the browser, uploads files, runs the full AI pipeline, verifies persisted graph/report rows and cross-account RLS/Storage isolation, then removes its temporary users and data. It requires `SUPABASE_ACCESS_TOKEN` for test-only user administration.
+The full test reads `OPENAI_API_KEY` from the test process and enters it through the browser form, just like a user. This variable is test-only; the app does not read it. The full test uses OpenAI credits. It creates temporary confirmed Supabase users, signs in through the browser, uploads files, runs the full AI pipeline, verifies persisted graph/report rows and cross-account RLS/Storage isolation, then removes its temporary users and data. It requires `SUPABASE_ACCESS_TOKEN` for test-only user administration.
 
 ## Deploy
 
-Deploy as a Node.js Next.js application (for example on Vercel). Set the three runtime credentials and optionally `OPENAI_MODEL`. Configure Supabase's auth callback URL for the deployed origin. Build with `npm run build`, start with `npm start`.
+Deploy as a Node.js Next.js application (for example on Vercel). Set `NEXT_PUBLIC_SUPABASE_URL`, the Supabase public key, and the server-only `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`). Never expose the server role with a `NEXT_PUBLIC_` prefix. An operator AI key is not needed; every user saves their own key through the app’s encrypted credential flow. Configure Supabase's auth callback URL for the deployed origin. Build with `npm run build`, start with `npm start`.
 
 The analysis route declares a 300-second maximum; the host must support that duration and streaming. Serverless request-body limits may be lower than the local file limits. Work currently runs inside the request: for larger datasets or production scale, move the analysis to a durable job worker. Closing the page can interrupt delivery; completed results remain available in recent analyses.

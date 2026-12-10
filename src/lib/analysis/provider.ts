@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import ipaddr from 'ipaddr.js';
 import { Agent } from 'undici';
 import { ChatOpenAI } from '@langchain/openai';
-import type { AIConfig } from '../ai-config';
+import { DEFAULT_OPENAI_MODEL, type AIConfig } from '../ai-config';
 
 export function isPublicAddress(address: string): boolean {
   try {
@@ -59,7 +59,9 @@ export function createAnalysisModel(config: AIConfig, providerFetch: typeof fetc
     apiKey: config.apiKey,
     model: config.model,
     useResponsesApi: config.useResponsesApi,
-    ...(config.useResponsesApi ? { reasoning: { effort: 'low' as const } } : {}),
+    ...(config.useResponsesApi && config.model === DEFAULT_OPENAI_MODEL
+      ? { reasoning: { effort: 'low' as const } }
+      : {}),
     streamUsage: false,
     maxRetries: 1,
     timeout: 90000,
