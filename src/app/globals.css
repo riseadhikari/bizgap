@@ -504,47 +504,6 @@
   .full {
     width: 100%;
   }
-  .demo-banner {
-    display: flex;
-    align-items: center;
-    gap: 13px;
-    border: 1px solid #e9e7e1;
-    background: #f5f3ed;
-    padding: 12px 14px;
-    border-radius: 6px;
-    margin-bottom: 23px;
-    font-size: 10px;
-    color: #707070;
-  }
-  .demo-banner strong {
-    font-weight: 400;
-    color: #747474;
-  }
-  .demo-pill {
-    font-size: 8px;
-    letter-spacing: 1.3px;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-    color: #707070;
-  }
-  .demo-pill > span {
-    background: #747474;
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-  }
-  .demo-banner button {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: #595959;
-    font-size: 10px;
-    margin-left: auto;
-    white-space: nowrap;
-  }
   .analysis-banner {
     display: flex;
     align-items: center;
@@ -2065,9 +2024,6 @@
     .stat-detail {
       font-size: 8px;
     }
-    .demo-banner strong {
-      display: none;
-    }
     .opportunity-card {
       padding: 15px;
     }
@@ -2248,17 +2204,6 @@
       padding: 9px 11px;
       margin-top: 28px;
       gap: 5px;
-    }
-    .demo-banner {
-      font-size: 9px;
-      gap: 8px;
-      padding: 11px;
-    }
-    .demo-banner > span:nth-child(2) {
-      display: none;
-    }
-    .demo-banner button {
-      font-size: 9px;
     }
     .stats-grid {
       grid-template-columns: repeat(2, 1fr);
@@ -2731,25 +2676,6 @@
   }
   .secondary:hover {
     background: #e6e4de;
-  }
-  .demo-banner {
-    background: #e8e6e0;
-    border-color: #d8d6d0;
-    color: #717171;
-    padding: 13px 15px;
-  }
-  .demo-banner strong {
-    color: #777777;
-  }
-  .demo-pill {
-    color: #494949;
-    font-weight: 600;
-  }
-  .demo-pill > span {
-    background: #323232;
-  }
-  .demo-banner button {
-    color: #3e3e3e;
   }
   .stat-card {
     border-color: #dbd9d3;
@@ -3631,29 +3557,6 @@
   .text-button:hover {
     color: #222;
   }
-  .demo-banner {
-    font-size: 11px;
-    background: #eeeadf;
-    border-color: #e1dacc;
-    color: #6c6c6c;
-    padding: 13px 15px;
-  }
-  .demo-pill {
-    font-size: 9px;
-    color: #646464;
-    font-weight: 600;
-  }
-  .demo-banner strong {
-    color: #828282;
-  }
-  .demo-banner button {
-    font-size: 11px;
-    font-weight: 500;
-    color: #5f5f5f;
-  }
-  .demo-pill > span {
-    background: #6d6d6d;
-  }
   .stats-grid {
     gap: 16px;
   }
@@ -4380,15 +4283,6 @@
       width: 29px !important;
       height: 29px !important;
     }
-    .demo-banner {
-      font-size: 11px;
-    }
-    .demo-pill {
-      font-size: 9px;
-    }
-    .demo-banner button {
-      font-size: 10px;
-    }
     .panel-header {
       padding: 17px 15px;
     }
@@ -4561,6 +4455,134 @@
     }
     .graph-canvas {
       min-height: 350px;
+    }
+  }
+}
+@layer components {
+  .login-page {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100dvh;
+    background: #f6f3ec;
+  }
+  .login-form-panel {
+    width: 100%;
+    max-width: 460px;
+    min-height: 100dvh;
+    padding: 40px 30px;
+    justify-content: center;
+    gap: 44px;
+  }
+  .login-form-panel > form {
+    padding: 0;
+    width: 100%;
+    max-width: 360px;
+  }
+  .login-form-panel > .brand {
+    align-self: center;
+    color: #252525;
+  }
+  .login-form-panel .brand-mark {
+    color: #252525;
+  }
+  .onboarding-page {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+    padding: 32px 20px;
+    background: #f6f3ec;
+  }
+  .onboarding-card {
+    width: 100%;
+    max-width: 480px;
+    padding: 35px;
+    background: #fffdf8;
+    border: 1px solid #e0dcd3;
+    border-radius: 10px;
+  }
+  .onboarding-card > .modal-icon {
+    margin-bottom: 25px;
+  }
+  .onboarding-card h1 {
+    font-family: 'Manrope', var(--sans);
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -1px;
+    line-height: 1.25;
+    margin-top: 12px;
+  }
+  .onboarding-card > p {
+    font-size: 14px;
+    color: #777;
+    line-height: 1.8;
+    margin-top: 12px;
+  }
+  .onboarding-card .full {
+    margin-top: 24px;
+  }
+  .onboarding-account {
+    width: 100%;
+    max-width: 480px;
+    display: flex;
+    gap: 15px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    color: #888;
+    font-size: 12px;
+  }
+  .onboarding-account button {
+    font-size: 12px;
+  }
+  .workspace-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    min-height: 440px;
+    border: 1px dashed #d6d0c4;
+    border-radius: 9px;
+    background: #fffdf8;
+    padding: 50px 25px;
+    text-align: center;
+  }
+  .workspace-empty h2 {
+    font-family: 'Manrope', var(--sans);
+    font-size: 28px;
+    letter-spacing: -1px;
+    font-weight: 550;
+    line-height: 1.3;
+  }
+  .workspace-empty p {
+    max-width: 490px;
+    color: #888;
+    font-size: 14px;
+    line-height: 1.9;
+  }
+  .workspace-empty .muted {
+    font-size: 11px;
+  }
+  .workspace-empty .modal-icon {
+    margin-bottom: 8px;
+  }
+  @media (max-width: 760px) {
+    .onboarding-card {
+      padding: 27px;
+    }
+    .onboarding-card h1 {
+      font-size: 27px;
+    }
+    .workspace-empty {
+      padding: 35px 20px;
+      min-height: 420px;
+    }
+    .workspace-empty h2 {
+      font-size: 25px;
     }
   }
 }

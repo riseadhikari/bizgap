@@ -1,0 +1,11 @@
+// Synthetic input documents used only by the live integration test.
+export const BUSINESS_FIXTURES = [
+  {
+    name: 'customer-interviews.md',
+    text: `# Northstar customer discovery — November 2026\n\nMeridian Health operates 24 clinics. Its operations lead reports spending 18 hours per week manually reconciling appointment exports. Meridian Health needs automated reporting and currently uses Northstar Analytics for dashboards.\n\nBloom Retail uses Northstar Analytics across 12 locations. Their finance lead requested automated reporting and a connection to their Shopify storefront. Bloom Retail currently exports orders manually.\n\nAtlas Logistics uses Northstar Analytics to monitor shipments. Atlas Logistics needs anomaly detection for delayed shipments. Their team has no automated alerts today.\n\nMeridian Health and Bloom Retail have both asked for a pilot of automated reporting within the next quarter. These are expressions of interest, not committed contracts.`,
+  },
+  {
+    name: 'product-and-partners.md',
+    text: `# Northstar product and partner inventory\n\nNorthstar Analytics provides dashboards and serves Meridian Health, Bloom Retail, and Atlas Logistics.\n\nReport Engine is a Northstar capability that supports automated reporting. Report Engine currently serves Bloom Retail in a limited beta. Report Engine has not been connected to Meridian Health. Report Engine generates scheduled CSV and PDF reports from structured data.\n\nSignal AI is a Northstar capability that provides anomaly detection. Signal AI is being tested internally. No customer deployment of Signal AI is listed in this inventory.\n\nCommerceBridge is a Northstar integration partner. CommerceBridge provides Shopify integration and already works with Bloom Retail on order exports. Northstar Analytics has a partnership with CommerceBridge but the product team has not shipped a native Shopify integration.\n\nThe healthcare market needs compliance audit trails. Meridian Health operates in the healthcare market. Northstar Analytics has a compliance audit trail capability used by its internal operations team. Healthcare deployment requires a security and privacy review; readiness is not confirmed.`,
+  },
+];

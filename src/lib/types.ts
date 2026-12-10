@@ -53,7 +53,6 @@ export type Analysis = {
   executiveSummary: string;
   sources: SourceDocument[];
   model: string;
-  demo?: boolean;
 };
 export type Project = { id: string; name: string; created_at: string };
 export type ProgressEvent = {

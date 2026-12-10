@@ -31,7 +31,6 @@ import {
   X,
 } from 'lucide-react';
 import { browserSupabase } from '@/lib/supabase/client';
-import { demoAnalysis, DEMO_FILES } from '@/lib/demo';
 import type { Analysis, Gap, ProgressEvent, Project, SourceDocument } from '@/lib/types';
 import { KnowledgeGraphView, TYPE_COLORS } from './knowledge-graph';
 
@@ -52,7 +51,7 @@ function download(name: string, content: string, type = 'text/plain') {
 }
 function reportMarkdown(a: Analysis) {
   return (
-    `# ${a.title}\n\n${a.demo ? 'Illustrative sample report\n\n' : ''}Model: ${a.model}\nCreated: ${a.createdAt}\n\n${a.executiveSummary}\n\n` +
+    `# ${a.title}\n\nModel: ${a.model}\nCreated: ${a.createdAt}\n\n${a.executiveSummary}\n\n` +
     a.gaps
       .map(
         (g, i) =>
@@ -62,12 +61,20 @@ function reportMarkdown(a: Analysis) {
     '\nMissing graph links are hypotheses, not proof of missing business relationships. Evidence strength is an AI assessment, not a statistical probability.\n'
   );
 }
-export function Workspace({ email, configured }: { email: string | null; configured: boolean }) {
+export function Workspace({
+  email,
+  initialProjects,
+  initialAnalysis,
+}: {
+  email: string;
+  initialProjects: Project[];
+  initialAnalysis: Analysis | null;
+}) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>('overview'),
-    [analysis, setAnalysis] = useState<Analysis>(demoAnalysis),
-    [projects, setProjects] = useState<Project[]>([]),
-    [projectId, setProjectId] = useState(''),
+    [activeAnalysis, setAnalysis] = useState<Analysis | null>(initialAnalysis),
+    [projects, setProjects] = useState<Project[]>(initialProjects),
+    [projectId, setProjectId] = useState(initialProjects[0]?.id || ''),
     [history, setHistory] = useState<
       { id: string; title: string; created_at: string; status: string; error: string | null }[]
     >([]);
@@ -129,21 +136,6 @@ export function Workspace({ email, configured }: { email: string | null; configu
       previous?.focus();
     };
   }, [dialogOpen, busy]);
-  const loadProjects = useCallback(async () => {
-    if (!email || !configured) return;
-    try {
-      const res = await fetch('/api/projects');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setProjects(data);
-      setProjectId((old) => old || data[0]?.id || '');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load workspaces.');
-    }
-  }, [email, configured]);
-  useEffect(() => {
-    void loadProjects();
-  }, [loadProjects]);
   const loadHistory = useCallback(async () => {
     if (!email || !projectId) return;
     const supabase = browserSupabase();
@@ -173,8 +165,8 @@ export function Workspace({ email, configured }: { email: string | null; configu
       .order('created_at', { ascending: false })
       .limit(1)
       .then(({ data }) => {
-        if (active && data?.[0]?.result) {
-          setAnalysis(data[0].result as Analysis);
+        if (active) {
+          setAnalysis((data?.[0]?.result as Analysis) || null);
           setHighlightedGap(undefined);
         }
       });
@@ -217,6 +209,11 @@ export function Workspace({ email, configured }: { email: string | null; configu
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       setProjects((p) => [data, ...p]);
+      setAnalysis(null);
+      setSelectedGap(undefined);
+      setHighlightedGap(undefined);
+      setHistory([]);
+      setFiles([]);
       setProjectId(data.id);
       setShowProject(false);
       setProjectName('');
@@ -328,28 +325,8 @@ export function Workspace({ email, configured }: { email: string | null; configu
       setTab('overview');
     } else setNotice(data.error || `This analysis is ${data.status}. Refresh after it completes.`);
   }
-  function useDemo() {
-    setAnalysis(demoAnalysis);
-    setHighlightedGap(undefined);
-    setSelectedGap(undefined);
-    setTab('overview');
-    setNotice('Showing the illustrative Northstar demo. Your saved data is unchanged.');
-  }
-  async function loadDemoFiles() {
-    if (!email) {
-      router.push('/login');
-      return;
-    }
-    if (!projectId) {
-      setShowProject(true);
-      return;
-    }
-    setFiles(DEMO_FILES.map((f) => new File([f.text], f.name, { type: 'text/markdown' })));
-    setShowUpload(true);
-    setError('');
-  }
   async function downloadSource(source: SourceDocument) {
-    if (analysis.demo || !source.storagePath) {
+    if (!source.storagePath) {
       download(source.name, source.text);
       return;
     }
@@ -367,12 +344,24 @@ export function Workspace({ email, configured }: { email: string | null; configu
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  const activeProject = projects.find((p) => p.id === projectId);
+  const analysis: Analysis = activeAnalysis || {
+    id: '',
+    projectId,
+    title: '',
+    createdAt: '',
+    graph: { nodes: [], edges: [] },
+    triangles: [],
+    gaps: [],
+    executiveSummary: '',
+    sources: [],
+    model: '',
+  };
   const filteredGaps = analysis.gaps.filter(
     (g) =>
       (category === 'All opportunities' || g.category === category) &&
       `${g.title} ${g.summary}`.toLowerCase().includes(search.toLowerCase()),
   );
-  const activeProject = projects.find((p) => p.id === projectId);
   const navTo = (next: Tab) => {
     setTab(next);
     setSearch('');
@@ -390,11 +379,11 @@ export function Workspace({ email, configured }: { email: string | null; configu
         </Link>
         <div className="workspace-select">
           <span className="workspace-avatar">
-            {activeProject ? activeProject.name.slice(0, 1).toUpperCase() : 'N'}
+            {activeProject ? activeProject.name.slice(0, 1).toUpperCase() : 'W'}
           </span>
           <div>
-            <strong>{activeProject?.name || 'Northstar workspace'}</strong>
-            <span>{email ? 'Business workspace' : 'Demo workspace'}</span>
+            <strong>{activeProject?.name || 'Your workspace'}</strong>
+            <span>Business workspace</span>
           </div>
           {projects.length > 0 ? (
             <select
@@ -402,7 +391,11 @@ export function Workspace({ email, configured }: { email: string | null; configu
               value={projectId}
               onChange={(e) => {
                 setProjectId(e.target.value);
-                setAnalysis(demoAnalysis);
+                setAnalysis(null);
+                setSelectedGap(undefined);
+                setHighlightedGap(undefined);
+                setHistory([]);
+                setFiles([]);
               }}
             >
               {projects.map((p) => (
@@ -455,10 +448,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
               </button>
             ))
           ) : (
-            <button className="history-item" onClick={useDemo}>
-              <span className="history-dot" />
-              <span>Northstar growth opportunities</span>
-            </button>
+            <p className="history-item">No analyses yet</p>
           )}
           {email && (
             <button className="new-workspace" onClick={() => setShowProject(true)}>
@@ -485,8 +475,8 @@ export function Workspace({ email, configured }: { email: string | null; configu
           <div className="sidebar-user">
             <span className="user-avatar">{email ? email.slice(0, 1).toUpperCase() : 'G'}</span>
             <div>
-              <strong>{email ? email.split('@')[0] : 'Guest explorer'}</strong>
-              <span>{email ? 'Personal account' : 'Exploring the demo'}</span>
+              <strong>{email.split('@')[0]}</strong>
+              <span>Personal account</span>
             </div>
             {email ? (
               <button
@@ -494,11 +484,8 @@ export function Workspace({ email, configured }: { email: string | null; configu
                 aria-label="Sign out"
                 onClick={async () => {
                   await browserSupabase().auth.signOut();
+                  router.replace('/');
                   router.refresh();
-                  setAnalysis(demoAnalysis);
-                  setProjects([]);
-                  setProjectId('');
-                  setHistory([]);
                 }}
               >
                 <LogOut size={15} />
@@ -573,21 +560,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
               </button>
             </div>
           )}
-          {analysis.demo && (
-            <div className="demo-banner">
-              <span className="demo-pill">
-                <span /> SAMPLE DATA
-              </span>
-              <span>
-                You’re exploring Northstar’s sample business.{' '}
-                <strong>Your next discovery could be closer than you think.</strong>
-              </span>
-              <button onClick={() => void loadDemoFiles()}>
-                Try with sample data <ArrowRight size={14} />
-              </button>
-            </div>
-          )}
-          {!analysis.demo && (
+          {activeAnalysis && (
             <div className="analysis-banner">
               <CheckCheck size={15} />
               <strong>{analysis.title}</strong>
@@ -600,10 +573,26 @@ export function Workspace({ email, configured }: { email: string | null; configu
                   minute: '2-digit',
                 })}
               </span>
-              <button onClick={useDemo}>View sample workspace</button>
             </div>
           )}
-          {(tab === 'overview' || tab === 'graph') && (
+          {!activeAnalysis && tab !== 'sources' && (
+            <section className="workspace-empty">
+              <span className="modal-icon">
+                <Upload size={25} />
+              </span>
+              <span className="eyebrow">YOUR WORKSPACE IS READY</span>
+              <h2>Add your first business data.</h2>
+              <p>
+                Upload customer notes, product information, or partner data to build your knowledge
+                graph and discover opportunities.
+              </p>
+              <button className="button primary" onClick={requestUpload}>
+                <Upload size={16} /> Upload business data
+              </button>
+              <span className="muted">CSV, JSON, PDF, TXT, or Markdown</span>
+            </section>
+          )}
+          {activeAnalysis && (tab === 'overview' || tab === 'graph') && (
             <>
               <div className="stats-grid grid grid-cols-2 gap-4 mb-6 xl:grid-cols-4">
                 <Stat
@@ -641,10 +630,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
                     <div>
                       <span className="section-kicker">THE BIGGER PICTURE</span>
                       <h2>
-                        Business knowledge graph{' '}
-                        <span className="small-badge">
-                          {analysis.demo ? 'Sample data' : 'Your data'}
-                        </span>
+                        Business knowledge graph <span className="small-badge">Your data</span>
                       </h2>
                     </div>
                     <button
@@ -673,11 +659,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
                     </div>
                     <span className="graph-status">
                       <span className="live-dot" />
-                      {analysis.demo
-                        ? 'Sample graph'
-                        : live
-                          ? 'Synced with Supabase'
-                          : 'Saved graph'}
+                      {live ? 'Synced with Supabase' : 'Saved graph'}
                     </span>
                   </div>
                 </section>
@@ -755,7 +737,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
               </div>
             </>
           )}
-          {(tab === 'overview' || tab === 'opportunities') && (
+          {activeAnalysis && (tab === 'overview' || tab === 'opportunities') && (
             <section className="opportunities-section">
               <div className="section-heading">
                 <div>
@@ -897,9 +879,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
                   <h2>
                     Source library <span className="count-badge">{analysis.sources.length}</span>
                   </h2>
-                  <span className="muted">
-                    {analysis.demo ? 'Illustrative sample documents' : 'Private · Supabase Storage'}
-                  </span>
+                  <span className="muted">Private · Supabase Storage</span>
                 </div>
                 {analysis.sources.map((s) => (
                   <div className="source-row" key={s.id}>
@@ -944,9 +924,7 @@ export function Workspace({ email, configured }: { email: string | null; configu
               <span className="brand-small">w·</span> A little perspective changes everything.
             </span>
             <span>
-              {analysis.demo
-                ? 'Illustrative sample · Explore freely'
-                : 'Evidence-led hypotheses · Validate before acting'}
+              Evidence-led hypotheses · Validate before acting
               <span className="footer-dot">·</span> WhiteSpace
             </span>
           </footer>
@@ -1060,7 +1038,6 @@ export function Workspace({ email, configured }: { email: string | null; configu
             <p className="fine-print">
               A missing graph connection is a hypothesis, not proof of an unmet need. Evidence
               strength is an AI assessment, not a statistical probability.
-              {analysis.demo ? ' This is an illustrative sample.' : ''}
             </p>
             <button
               className="button secondary full"

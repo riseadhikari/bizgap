@@ -14,19 +14,19 @@ npm run db:setup
 npm run dev
 ```
 
-Open http://localhost:3000. The public demo needs no account. Sign up to create a private workspace, upload data, and run a real analysis. Supabase email confirmation is enabled: confirm the email before signing in. Password login and email magic links are supported.
+Open http://localhost:3000. The landing page is the login form. Sign up or sign in; accounts without a workspace must create one before uploading data. New workspaces start empty. Upload your own business data to run an analysis. Supabase email confirmation is enabled: confirm the email before signing in. Password login and email magic links are supported.
 
 ### Environment
 
-| Variable | Purpose |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public key; `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works |
-| `OPENAI_API_KEY` | Server-only OpenAI key |
-| `OPENAI_MODEL` | Optional; defaults to `gpt-6.1-sol` |
-| `SUPABASE_ACCESS_TOKEN` | Optional personal access token (`sbp_…`) for schema setup and live smoke tests |
-| `SUPABASE_PROJECT_REF` | Optional; inferred from the project URL |
-| `DATABASE_URL` | Alternative SQL setup credential |
+| Variable                               | Purpose                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_SUPABASE_URL`             | Supabase project URL                                                           |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public key; `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works                         |
+| `OPENAI_API_KEY`                       | Server-only OpenAI key                                                         |
+| `OPENAI_MODEL`                         | Optional; defaults to `gpt-6.1-sol`                                            |
+| `SUPABASE_ACCESS_TOKEN`                | Optional personal access token (`sbp_…`) for schema setup and live smoke tests |
+| `SUPABASE_PROJECT_REF`                 | Optional; inferred from the project URL                                        |
+| `DATABASE_URL`                         | Alternative SQL setup credential                                               |
 
 The runtime uses the signed-in user's session, never a service-role key. Never prefix private credentials with `NEXT_PUBLIC_`. `.env` is ignored by Git.
 
@@ -46,9 +46,9 @@ In **Authentication → URL Configuration**, set the site URL to your app origin
 
 ## A good first analysis
 
-Create a workspace, then click **Try with sample data** to run the actual AI pipeline against two included Northstar business documents. The public demo is explicitly labeled illustrative; it does not pretend to be a live AI result.
+Create a workspace, then upload your business documents. The app does not prefill workspaces with demo documents, graphs, or reports.
 
-For your own data, combine complementary sources:
+For useful results, combine complementary sources:
 
 1. Customer interviews, sales notes, support requests, or account exports.
 2. Product features, internal capabilities, or a service inventory.
@@ -93,7 +93,9 @@ npx playwright install chromium
 node --env-file=.env --import tsx scripts/smoke.mts
 ```
 
-This test uses OpenAI credits. It creates temporary confirmed Supabase users, signs in through the browser, uploads files, runs the full AI pipeline, verifies persisted graph/report rows and cross-account RLS/Storage isolation, then removes its temporary users and data. It requires `SUPABASE_ACCESS_TOKEN` for test-only user administration.
+Run `ONBOARDING_ONLY=1 node --env-file=.env --import tsx scripts/smoke.mts` to verify login, required workspace creation, empty workspaces, and sign-out without an AI call.
+
+The full test uses OpenAI credits. It creates temporary confirmed Supabase users, signs in through the browser, uploads files, runs the full AI pipeline, verifies persisted graph/report rows and cross-account RLS/Storage isolation, then removes its temporary users and data. It requires `SUPABASE_ACCESS_TOKEN` for test-only user administration.
 
 ## Deploy
 
