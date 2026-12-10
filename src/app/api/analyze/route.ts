@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
+import { credentialAdmin } from '@/lib/supabase/admin';
 import { serverSupabase } from '@/lib/supabase/server';
 import { parseFile, MAX_TOTAL_CHARS, MAX_FILE_BYTES } from '@/lib/analysis/parse';
+import { parseAIConfig } from '@/lib/ai-config';
+import { createAnalysisProvider, publicAnalysisError } from '@/lib/analysis/provider';
 import { runAnalysis } from '@/lib/analysis/pipeline';
 import type { ProgressEvent } from '@/lib/types';
 export const runtime = 'nodejs';
@@ -12,8 +15,6 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
   if (!user)
     return NextResponse.json({ error: 'Sign in before analyzing business data.' }, { status: 401 });
-  if (!process.env.OPENAI_API_KEY)
-    return NextResponse.json({ error: 'The server needs an OPENAI_API_KEY.' }, { status: 503 });
   if (Number(request.headers.get('content-length') || 0) > MAX_FILE_BYTES * 6 + 10000)
     return NextResponse.json(
       { error: 'Upload at most 6 files, each under 5 MB.' },
@@ -24,6 +25,27 @@ export async function POST(request: Request) {
     form = await request.formData();
   } catch {
     return NextResponse.json({ error: 'Invalid upload.' }, { status: 400 });
+  }
+  let aiConfig;
+  try {
+    const { data, error } = await credentialAdmin().rpc('read_user_ai_connection', {
+      p_user_id: user.id,
+    });
+    if (error) throw new Error('Unable to access your saved AI connection.');
+    if (!data)
+      return NextResponse.json(
+        { error: 'Save your API key and AI connection before running an analysis.' },
+        { status: 400 },
+      );
+    aiConfig = parseAIConfig(data);
+  } catch {
+    return NextResponse.json(
+      {
+        error:
+          'Unable to access your saved AI connection. Check that secure credential storage is configured.',
+      },
+      { status: 503 },
+    );
   }
   const files = form.getAll('files').filter((v): v is File => v instanceof File);
   const projectId = String(form.get('projectId') || '');
@@ -62,6 +84,15 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  let provider;
+  try {
+    provider = await createAnalysisProvider(aiConfig);
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Unable to connect to your provider.' },
+      { status: 400 },
+    );
+  }
   const id = crypto.randomUUID();
   const title = String(
     form.get('title') ||
@@ -70,11 +101,13 @@ export async function POST(request: Request) {
   const { error: insertError } = await supabase
     .from('analyses')
     .insert({ id, project_id: projectId, user_id: user.id, title });
-  if (insertError)
+  if (insertError) {
+    await provider.close();
     return NextResponse.json(
       { error: `Database setup required: ${insertError.message}` },
       { status: 500 },
     );
+  }
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -108,28 +141,31 @@ export async function POST(request: Request) {
           uploaded.push(path);
           sources[i].storagePath = path;
         }
-        const { error: docError } = await supabase
-          .from('documents')
-          .insert(
-            sources.map((s) => ({
-              id: s.id,
-              analysis_id: id,
-              user_id: user.id,
-              name: s.name,
-              storage_path: s.storagePath,
-              content: s.text,
-              size: s.size,
-            })),
-          );
+        const { error: docError } = await supabase.from('documents').insert(
+          sources.map((s) => ({
+            id: s.id,
+            analysis_id: id,
+            user_id: user.id,
+            name: s.name,
+            storage_path: s.storagePath,
+            content: s.text,
+            size: s.size,
+          })),
+        );
         if (docError) throw new Error(`Document save: ${docError.message}`);
-        const analysis = await runAnalysis({ id, projectId, title, sources }, async (event) => {
-          const { error } = await supabase
-            .from('analyses')
-            .update({ status: event.stage, progress: event.progress })
-            .eq('id', id);
-          if (error) throw new Error(`Status save: ${error.message}`);
-          send(event);
-        });
+        const analysis = await runAnalysis(
+          { id, projectId, title, sources },
+          async (event) => {
+            const { error } = await supabase
+              .from('analyses')
+              .update({ status: event.stage, progress: event.progress })
+              .eq('id', id);
+            if (error) throw new Error(`Status save: ${error.message}`);
+            send(event);
+          },
+          provider.model,
+          aiConfig.model,
+        );
         send({
           stage: 'saving',
           message: 'Saving your graph and opportunity report',
@@ -147,18 +183,14 @@ export async function POST(request: Request) {
           analysis,
         });
       } catch (error) {
-        console.error('Analysis failed', error instanceof Error ? error.message : 'Unknown error');
-        const raw = error instanceof Error ? error.message : 'Analysis failed. Please try again.';
-        const message = raw.includes('401')
-          ? 'OpenAI rejected the API key. Check the server configuration.'
-          : raw.includes('429')
-            ? 'The AI provider is rate limited or out of quota. Wait a moment and check your OpenAI billing.'
-            : raw.slice(0, 500);
+        const message = publicAnalysisError(error);
+        console.error('Analysis failed', { analysisId: id, message });
         await supabase.from('analyses').update({ status: 'failed', error: message }).eq('id', id);
         // Keep document rows for diagnosis and retries; uploads are private and referenced.
         send({ stage: 'failed', message, progress: 0, error: message });
       } finally {
         clearInterval(heartbeat);
+        await provider.close();
         if (connected)
           try {
             controller.close();

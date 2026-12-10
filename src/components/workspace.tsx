@@ -16,6 +16,9 @@ import {
   FileText,
   FolderOpen,
   GitBranch,
+  Eye,
+  EyeOff,
+  KeyRound,
   Layers3,
   LayoutDashboard,
   Lightbulb,
@@ -30,6 +33,12 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import {
+  DEFAULT_OPENAI_MODEL,
+  DEFAULT_OPENAI_BASE_URL,
+  parseAIConfig,
+  type SavedAIConnection,
+} from '@/lib/ai-config';
 import { browserSupabase } from '@/lib/supabase/client';
 import type { Analysis, Gap, ProgressEvent, Project, SourceDocument } from '@/lib/types';
 import { KnowledgeGraphView, TYPE_COLORS } from './knowledge-graph';
@@ -94,6 +103,97 @@ export function Workspace({
     [category, setCategory] = useState('All opportunities'),
     [dragging, setDragging] = useState(false),
     [live, setLive] = useState(false);
+  const [apiKey, setApiKey] = useState('');
+  const [customProvider, setCustomProvider] = useState(false);
+  const [baseURL, setBaseURL] = useState('');
+  const [modelName, setModelName] = useState(DEFAULT_OPENAI_MODEL);
+  const [showKey, setShowKey] = useState(false);
+  const [savedConnection, setSavedConnection] = useState<SavedAIConnection>({ hasKey: false });
+  const [connectionLoading, setConnectionLoading] = useState(true);
+  const [connectionBusy, setConnectionBusy] = useState(false);
+  const effectiveBaseURL = customProvider
+    ? baseURL.trim().replace(/\/+$/, '')
+    : DEFAULT_OPENAI_BASE_URL;
+  const canUseSavedKey = savedConnection.hasKey && savedConnection.baseURL === effectiveBaseURL;
+  const providerReady = Boolean(
+    !connectionLoading &&
+    (apiKey.trim() || canUseSavedKey) &&
+    (!customProvider || (baseURL.trim() && modelName.trim())),
+  );
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/ai-connection', { cache: 'no-store' })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Unable to load your AI connection.');
+        if (!active) return;
+        setSavedConnection(data);
+        if (data.hasKey) {
+          setModelName(data.model);
+          setCustomProvider(data.baseURL !== DEFAULT_OPENAI_BASE_URL);
+          setBaseURL(data.baseURL === DEFAULT_OPENAI_BASE_URL ? '' : data.baseURL);
+        }
+      })
+      .catch((error) => {
+        if (active)
+          setError(error instanceof Error ? error.message : 'Unable to load your AI connection.');
+      })
+      .finally(() => {
+        if (active) setConnectionLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function saveAIConnection() {
+    setConnectionBusy(true);
+    setError('');
+    try {
+      const config = parseAIConfig({
+        apiKey: apiKey.trim() || (canUseSavedKey ? 'saved-key' : ''),
+        baseURL: customProvider ? baseURL : '',
+        model: modelName,
+      });
+      const response = await fetch('/api/ai-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey: apiKey.trim(),
+          baseURL: config.baseURL,
+          model: config.model,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to save your AI connection.');
+      setSavedConnection(data);
+      setApiKey('');
+      setShowKey(false);
+      setModelName(data.model);
+      return data as SavedAIConnection;
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to save your AI connection.');
+      throw error;
+    } finally {
+      setConnectionBusy(false);
+    }
+  }
+  async function deleteAIConnection() {
+    setConnectionBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/ai-connection', { method: 'DELETE' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to remove your saved key.');
+      setSavedConnection({ hasKey: false });
+      setApiKey('');
+      setShowKey(false);
+      setNotice('Saved AI connection and encrypted key removed.');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Unable to remove your saved key.');
+    } finally {
+      setConnectionBusy(false);
+    }
+  }
   const fileInput = useRef<HTMLInputElement>(null);
   const dialogOpen = Boolean(selectedGap || showUpload || showHelp || showProject);
   useEffect(() => {
@@ -256,6 +356,13 @@ export function Workspace({
     setError('');
     setProgress({ stage: 'uploading', message: 'Preparing your business data', progress: 2 });
     try {
+      if (
+        apiKey.trim() ||
+        !canUseSavedKey ||
+        !savedConnection.hasKey ||
+        modelName.trim() !== savedConnection.model
+      )
+        await saveAIConnection();
       const form = new FormData();
       form.set('projectId', projectId);
       files.forEach((f) => form.append('files', f));
@@ -469,6 +576,9 @@ export function Workspace({
               Add business data <ArrowUpRight size={15} />
             </button>
           </div>
+          <button className="help-link" onClick={requestUpload}>
+            <KeyRound size={16} /> AI connection <ArrowUpRight size={13} />
+          </button>
           <button className="help-link" onClick={() => setShowHelp(true)}>
             <CircleHelp size={16} /> How WhiteSpace works <ArrowUpRight size={13} />
           </button>
@@ -483,6 +593,7 @@ export function Workspace({
                 className="icon-button"
                 aria-label="Sign out"
                 onClick={async () => {
+                  setApiKey('');
                   await browserSupabase().auth.signOut();
                   router.replace('/');
                   router.refresh();
@@ -913,7 +1024,7 @@ export function Workspace({
                   <p>
                     Files stay in a private Supabase bucket. Row-level security isolates each
                     account’s documents, graph, and reports. Your selected documents are sent to
-                    OpenAI to perform analysis.
+                    your chosen AI provider to perform analysis.
                   </p>
                 </div>
               </div>
@@ -1087,6 +1198,152 @@ export function Workspace({
               Combine customer needs with what you offer. The most useful gaps often live between
               different sources.
             </p>
+            <section className="ai-connection" aria-labelledby="ai-connection-title">
+              <div className="ai-connection-heading">
+                <KeyRound size={17} />
+                <h3 id="ai-connection-title">Bring your own AI</h3>
+                <span>
+                  {connectionLoading
+                    ? 'Loading…'
+                    : savedConnection.hasKey
+                      ? 'Saved securely'
+                      : 'Required'}
+                </span>
+              </div>
+              <p>Use your own API key to run analyses. Usage is billed by your provider.</p>
+              <label className="form-label" htmlFor="provider-api-key">
+                {customProvider ? 'Provider API key' : 'OpenAI API key'}
+              </label>
+              <div className="api-key-input">
+                <input
+                  id="provider-api-key"
+                  type={showKey ? 'text' : 'password'}
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                  placeholder={
+                    canUseSavedKey
+                      ? 'Saved key •••••••• — enter a new key to replace'
+                      : customProvider
+                        ? 'Your provider API key'
+                        : 'sk-…'
+                  }
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  disabled={busy || connectionBusy || connectionLoading}
+                  maxLength={4096}
+                />
+                <button
+                  className="icon-button"
+                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                  aria-pressed={showKey}
+                  onClick={() => setShowKey((value) => !value)}
+                  disabled={busy || connectionBusy || connectionLoading}
+                >
+                  {showKey ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+              {!customProvider && (
+                <a
+                  className="text-button api-key-link"
+                  href="https://platform.openai.com/api-keys"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Get an OpenAI API key <ArrowUpRight size={13} />
+                </a>
+              )}
+              <label className="provider-toggle">
+                <input
+                  type="checkbox"
+                  checked={customProvider}
+                  disabled={busy || connectionBusy || connectionLoading}
+                  onChange={(event) => {
+                    setCustomProvider(event.target.checked);
+                    setModelName(event.target.checked ? '' : DEFAULT_OPENAI_MODEL);
+                    setBaseURL('');
+                    setError('');
+                  }}
+                />
+                Use an OpenAI-compatible provider
+              </label>
+              {customProvider && (
+                <label className="form-label">
+                  API base URL
+                  <input
+                    type="url"
+                    placeholder="https://your-provider.com/v1"
+                    value={baseURL}
+                    onChange={(event) => setBaseURL(event.target.value)}
+                    disabled={busy || connectionBusy || connectionLoading}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={2048}
+                    required
+                  />
+                  <small>Use your provider’s public HTTPS API base URL.</small>
+                </label>
+              )}
+              <label className="form-label">
+                Model name
+                {customProvider && (
+                  <span className="required-label">Required for custom providers</span>
+                )}
+                <input
+                  type="text"
+                  placeholder={
+                    customProvider ? 'Exact model ID from your provider' : DEFAULT_OPENAI_MODEL
+                  }
+                  value={modelName}
+                  onChange={(event) => setModelName(event.target.value)}
+                  disabled={busy || connectionBusy || connectionLoading}
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={200}
+                  required={customProvider}
+                />
+              </label>
+              {customProvider && (
+                <p className="provider-compatibility">
+                  The model must support tool calling and structured output through Chat
+                  Completions.
+                </p>
+              )}
+              <div className="connection-actions">
+                <button
+                  className="button secondary"
+                  disabled={busy || connectionBusy || !providerReady}
+                  onClick={() =>
+                    void saveAIConnection()
+                      .then(() => setNotice('AI connection saved securely.'))
+                      .catch(() => {})
+                  }
+                >
+                  {connectionBusy ? (
+                    <Loader2 size={14} className="spin" />
+                  ) : (
+                    <ShieldCheck size={14} />
+                  )}{' '}
+                  Save connection
+                </button>
+                {savedConnection.hasKey && (
+                  <button
+                    className="text-button"
+                    disabled={busy || connectionBusy}
+                    onClick={() => void deleteAIConnection()}
+                  >
+                    Remove saved key
+                  </button>
+                )}
+              </div>
+              <div className="key-privacy">
+                <ShieldCheck size={14} />
+                <span>
+                  Your key is encrypted in Supabase Vault and is only decrypted by the server for
+                  analysis. Saved keys are never sent back to your browser.
+                </span>
+              </div>
+            </section>
             <div className="upload-workspace">
               <FolderOpen size={15} /> {activeProject?.name}
             </div>
@@ -1166,12 +1423,12 @@ export function Workspace({
               </div>
             )}
             <div className="upload-privacy">
-              <ShieldCheck size={15} /> Private storage. AI analysis uses OpenAI. Up to 60,000 text
-              characters.
+              <ShieldCheck size={15} /> Private storage. Documents are sent to your chosen AI
+              provider. Up to 60,000 text characters.
             </div>
             <button
               className="button primary full"
-              disabled={busy || !files.length}
+              disabled={busy || connectionBusy || !files.length || !providerReady}
               onClick={() => void analyze()}
             >
               {busy ? <Loader2 size={17} className="spin" /> : <Sparkles size={17} />}{' '}
