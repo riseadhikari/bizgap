@@ -8,7 +8,13 @@ export async function serverSupabase() {
   return createServerClient(url, key, {
     cookies: {
       getAll: () => jar.getAll(),
-      setAll: (items) => { try { items.forEach(({ name, value, options }) => jar.set(name, value, options)); } catch { /* Server components refresh via proxy. */ } },
+      setAll: (items) => {
+        try {
+          items.forEach(({ name, value, options }) => jar.set(name, value, options));
+        } catch {
+          /* Server components refresh via proxy. */
+        }
+      },
     },
   });
 }

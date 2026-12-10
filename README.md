@@ -1,0 +1,102 @@
+# WhiteSpace
+
+A business gap finder built with Next.js, Supabase, and LangChain. Upload business documents, build an evidence-backed knowledge graph, discover open triangles, and get an AI report with source quotes and concrete validation steps.
+
+## Run locally
+
+Requires Node.js 22+.
+
+```sh
+npm ci
+cp .env.example .env
+# Add your Supabase public configuration and OpenAI key to .env.
+npm run db:setup
+npm run dev
+```
+
+Open http://localhost:3000. The public demo needs no account. Sign up to create a private workspace, upload data, and run a real analysis. Supabase email confirmation is enabled: confirm the email before signing in. Password login and email magic links are supported.
+
+### Environment
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public key; `NEXT_PUBLIC_SUPABASE_ANON_KEY` also works |
+| `OPENAI_API_KEY` | Server-only OpenAI key |
+| `OPENAI_MODEL` | Optional; defaults to `gpt-6.1-sol` |
+| `SUPABASE_ACCESS_TOKEN` | Optional personal access token (`sbp_…`) for schema setup and live smoke tests |
+| `SUPABASE_PROJECT_REF` | Optional; inferred from the project URL |
+| `DATABASE_URL` | Alternative SQL setup credential |
+
+The runtime uses the signed-in user's session, never a service-role key. Never prefix private credentials with `NEXT_PUBLIC_`. `.env` is ignored by Git.
+
+### Supabase setup
+
+`npm run db:setup` applies `supabase/migrations/20261210000000_whitespace.sql` using a personal access token or `DATABASE_URL`. Alternatively, paste that migration into the Supabase SQL editor. Apply this initial migration once.
+
+The migration creates:
+
+- `projects`, `analyses`, and `documents` with owner-scoped row-level security.
+- `graph_nodes`, `graph_edges`, and `gaps`, with relational graph integrity and RLS.
+- A private `business-data` Storage bucket, scoped to each user's ID.
+- `save_analysis`, an atomic, security-invoker function that persists the graph and report together.
+- Realtime updates for `analyses`.
+
+In **Authentication → URL Configuration**, set the site URL to your app origin and allow `http://localhost:3000/auth/callback` for local development. Add your production `/auth/callback` URL before deploying. Email auth must be enabled.
+
+## A good first analysis
+
+Create a workspace, then click **Try with sample data** to run the actual AI pipeline against two included Northstar business documents. The public demo is explicitly labeled illustrative; it does not pretend to be a live AI result.
+
+For your own data, combine complementary sources:
+
+1. Customer interviews, sales notes, support requests, or account exports.
+2. Product features, internal capabilities, or a service inventory.
+3. Partner relationships, channels, and market needs.
+
+Supports CSV with headers, JSON, Markdown, plain text, and text-based PDFs. Limits: six files, 5 MB per file, 60,000 extracted characters per analysis. Scanned PDFs require OCR beforehand. A CSV containing only numerical metrics will usually produce fewer useful entity relationships than named customers, needs, products, and capabilities.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Private file upload] --> B[Parse and chunk]
+  B --> C[LangChain LLMGraphTransformer]
+  C --> D[Verify exact source quotes]
+  D --> E[Supabase evidence graph]
+  E --> F[Open triangles and Adamic–Adar ranking]
+  F --> G[LangChain tool-using OpenAI agent]
+  G --> H[Grounded opportunity report]
+  H --> I[Graph explorer and Markdown export]
+```
+
+Graph extraction uses LangChain's experimental `LLMGraphTransformer` from the archived/deprecated `@langchain/community` package. The reporting agent uses current LangChain `createAgent`, with `inspect_candidate` and `read_source` tools. OpenAI calls use the Responses API, including structured output and tool use. Dependencies are locked in `package-lock.json`; `.npmrc` avoids unrelated optional peer integrations in the community package.
+
+The algorithm treats observed relationships as undirected for discovery. For every A—B—C path with no observed A—C edge, it combines shared bridges and ranks by Adamic–Adar: rare shared neighbors contribute more than broad hubs. At most 40 candidates are retained, and the agent evaluates the top 24, selecting up to five useful hypotheses.
+
+Every accepted graph edge has a verbatim source quote. Reports reject unknown triangle IDs and quotes absent from the cited document. A missing graph edge is **a hypothesis to investigate**, not evidence that a real-world business connection is absent. Evidence scores are AI judgments, not probabilities. No revenue or ROI projections are fabricated.
+
+Analysis progress streams to the client and is persisted to Supabase. Completed reports survive refresh and appear in recent analyses. The graph supports entity inspection, pan/zoom, and highlighted opportunity paths. Original files and Markdown reports can be downloaded.
+
+## Verification
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+For the real integration smoke test, keep `npm run dev` running in another terminal:
+
+```sh
+npx playwright install chromium
+node --env-file=.env --import tsx scripts/smoke.mts
+```
+
+This test uses OpenAI credits. It creates temporary confirmed Supabase users, signs in through the browser, uploads files, runs the full AI pipeline, verifies persisted graph/report rows and cross-account RLS/Storage isolation, then removes its temporary users and data. It requires `SUPABASE_ACCESS_TOKEN` for test-only user administration.
+
+## Deploy
+
+Deploy as a Node.js Next.js application (for example on Vercel). Set the three runtime credentials and optionally `OPENAI_MODEL`. Configure Supabase's auth callback URL for the deployed origin. Build with `npm run build`, start with `npm start`.
+
+The analysis route declares a 300-second maximum; the host must support that duration and streaming. Serverless request-body limits may be lower than the local file limits. Work currently runs inside the request: for larger datasets or production scale, move the analysis to a durable job worker. Closing the page can interrupt delivery; completed results remain available in recent analyses.
