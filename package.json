@@ -11,29 +11,32 @@
     "db:setup": "node --env-file=.env scripts/setup-db.mjs"
   },
   "dependencies": {
-    "next": "^16.5.1",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "@supabase/ssr": "^0.8.0",
-    "@supabase/supabase-js": "^2.89.0",
     "@langchain/community": "^1.1.29",
     "@langchain/core": "^1.1.0",
     "@langchain/openai": "^1.8.8",
     "@langchain/textsplitters": "^1.0.0",
+    "@supabase/ssr": "^0.8.0",
+    "@supabase/supabase-js": "^2.89.0",
     "langchain": "^1.6.11",
-    "zod": "^4.3.0",
     "lucide-react": "^0.468.0",
+    "next": "^16.5.1",
     "papaparse": "^5.5.0",
+    "postgres": "^3.4.7",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
     "unpdf": "^1.4.0",
-    "postgres": "^3.4.7"
+    "zod": "^4.3.0"
   },
   "devDependencies": {
-    "typescript": "^5.9.0",
-    "tsx": "^4.21.0",
+    "@playwright/test": "^1.57.0",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.0.0",
+    "@types/papaparse": "^5.3.16",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "@types/papaparse": "^5.3.16",
-    "@playwright/test": "^1.57.0"
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.0"
   }
 }
